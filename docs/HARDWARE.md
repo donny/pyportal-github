@@ -9,11 +9,13 @@ Everything this project uses is built into the PyPortal — no wiring required.
   long-term wear item is the LED backlight, which is why this project uses an
   adaptive backlight and blanks the screen overnight.
 - Backlight is controlled in software via `board.DISPLAY.brightness` (0.0–1.0).
-- The heatmap is a single `displayio.Bitmap` with a 6-entry palette (one
-  transparent entry for the gaps, five contribution levels). At 38 weeks it is
-  303×55 pixels; the cell size follows the `WEEKS` setting. Cells are filled
-  with `bitmaptools.fill_region` when available, which keeps a full redraw
-  well under a second.
+- The screen is split into two 120-pixel bands, one per account. Each
+  band's heatmap is a single `displayio.Bitmap` with a 6-entry palette (one
+  transparent entry for the gaps, five contribution levels). At 38 weeks it
+  is 303×55 pixels; the cell size follows the `WEEKS` setting. Cells are
+  filled with `bitmaptools.fill_region` when available, which keeps a full
+  redraw well under a second. With two accounts the board has about 70 KB of
+  RAM free after a refresh.
 
 ## Touchscreen
 
@@ -32,7 +34,7 @@ Everything this project uses is built into the PyPortal — no wiring required.
   ```
 
 - This project only cares *whether* the screen is being touched (to switch
-  between the activity and repos views), so the calibration accuracy doesn't
+  between the activity and details views), so the calibration accuracy doesn't
   matter much — any press returns a non-`None` point. The
   `((5200, 59000), (5800, 57000))` values are the standard PyPortal profile
   from Adafruit's examples; adjust them only if you later want accurate touch

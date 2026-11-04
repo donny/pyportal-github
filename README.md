@@ -1,17 +1,22 @@
 # PyPortal GitHub Contributions Dashboard
 
 A self-contained desk dashboard for the **Adafruit PyPortal**, written in
-CircuitPython. It shows your **GitHub** contribution activity at a glance —
-contributions in the last year, today's count and current streak, a
-contribution heatmap, and a breakdown by type — refreshed over Wi-Fi. Tap the
-screen to switch to the repositories you commit to most.
+CircuitPython. It shows **GitHub** contribution activity for one or two
+accounts at a glance — contributions in the last year, today's count and
+current streak, and a contribution heatmap per account — refreshed over
+Wi-Fi. Tap the screen to switch to a breakdown by type and the repositories
+each account commits to most.
 
 It is **read-only**: the only thing it ever sends GitHub is a GraphQL query
 that reads your profile's contribution counts.
 
 ## Features
 
-- **Headline count** — contributions in the last year, the same number your
+- **One or two accounts** — the screen is split into two equal bands, one per
+  account (e.g. a personal and a work account). Each band is self-contained:
+  header, today/streak line, and heatmap. With a single account the lower band
+  is left blank.
+- **Headline count** — contributions in the last year, the same number the
   GitHub profile shows.
 - **Today and streak** — today's contribution count (green when you've shipped
   something) and your current streak in days. A zero so far today doesn't
@@ -24,16 +29,16 @@ that reads your profile's contribution counts.
 - **Contribution heatmap** — the last 38 weeks (configurable, up to 52) drawn
   in GitHub's dark-theme greens, shaded by quartile like the profile graph.
   The current week is always the right-most column.
-- **Breakdown by type** — commits, pull requests, issues, reviews, and
-  private contributions, over the last year.
-- **Tap for top repos** — touch the screen to switch to the five repositories
-  with the most commits in the heatmap window; tap again to go back.
+- **Tap for details** — touch the screen and each heatmap gives way to a
+  breakdown by type (commits, pull requests, issues, reviews, private) over
+  the last year plus the two repositories with the most commits in the
+  heatmap window; tap again to go back.
 - **Adaptive backlight** driven by the onboard light sensor — dims in the dark
   to protect the LCD backlight and stay comfortable at night.
 - **Scheduled night blanking** — the screen turns fully off during configurable
   quiet hours (default 23:00–06:00).
-- **No image files needed** — the whole UI, heatmap included, is drawn from
-  the built-in font and a single palette bitmap.
+- **No image files needed** — the whole UI, heatmaps included, is drawn from
+  the built-in font and one palette bitmap per band.
 - Runs standalone on any 5V USB power source; no computer required.
 
 ## Hardware
@@ -80,7 +85,7 @@ for the **10.x** series.
 ```
 pyportal-github/
 ├── code.py                 # the main program (runs on the PyPortal)
-├── settings.toml.example   # template for Wi-Fi + GitHub token
+├── settings.toml.example   # template for Wi-Fi, GitHub token, account list
 ├── lib/                    # CircuitPython libraries (copy folder to the board)
 └── docs/
     ├── SETUP.md            # step-by-step setup guide
@@ -94,7 +99,8 @@ pyportal-github/
 2. Copy the libraries listed above into `CIRCUITPY/lib/`.
 3. Copy `code.py` to the board.
 4. Copy `settings.toml.example` to `settings.toml` and fill in your Wi-Fi
-   credentials **and** a GitHub personal access token.
+   credentials, a GitHub personal access token, and (optionally) the one or
+   two accounts to show.
 5. Adjust the `CONFIG` block at the top of `code.py` (timezone, night hours,
    heatmap weeks) and save. The board reloads and starts automatically.
 
@@ -110,8 +116,17 @@ Full details in **[`docs/SETUP.md`](docs/SETUP.md)**.
 3. Copy the token into `settings.toml` as `GITHUB_TOKEN`. GitHub shows it
    **only once**.
 
-The dashboard shows the account that owns the token. To show someone else's
-public contributions instead, set `GITHUB_USERNAME` in `settings.toml`.
+By default the dashboard shows the account that owns the token. To show one
+or two specific accounts, list them in `settings.toml`:
+
+```toml
+GITHUB_ACCOUNTS = "donny, donny-fluxon"
+```
+
+The first account takes the top band. Any public account can be listed; a
+second account's *private* contributions only show up if that profile has
+**"Include private contributions on my profile"** enabled in its settings,
+because the token can't see another user's private repositories.
 
 ## Configuration
 
@@ -123,8 +138,8 @@ All the knobs live in a clearly-marked `CONFIG` block at the top of `code.py`:
 | `FETCH_INTERVAL_AT_RISK` | `60` | Seconds between refreshes while the countdown is showing |
 | `COUNTDOWN_URGENT_HOURS` | `2` | Countdown turns red with this many hours left |
 | `WEEKS` | `38` | Weeks of history in the heatmap and top-repos list (max 52) |
-| `MAX_REPOS` | `5` | How many repositories to list in the repos view |
-| `START_VIEW` | `"activity"` | View shown at boot: `"activity"` or `"repos"` |
+| `MAX_REPOS` | `2` | Repositories listed per account in the details view (2 fit) |
+| `START_VIEW` | `"activity"` | View shown at boot: `"activity"` (heatmaps) or `"details"` |
 | `UTC_OFFSET_HOURS` | `-8` | Your timezone offset: defines "today", the countdown, and night blanking |
 | `NIGHT_START` / `NIGHT_END` | `23` / `6` | Screen-blank window (local time) |
 | `MIN_BRIGHTNESS` | `0.25` | Daytime brightness floor |
@@ -169,13 +184,16 @@ Two caveats:
 
 ## Views
 
-**Tap anywhere on the screen** to toggle between the two views:
+Each band always shows its header (account and last-year total) and its
+today/streak line. **Tap anywhere on the screen** to toggle what the rest of
+the band shows:
 
-- **Activity** (default): the contribution heatmap plus the by-type breakdown.
-- **Repos**: the repositories with the most commits in the heatmap window,
-  with their commit counts.
+- **Activity** (default): the contribution heatmap.
+- **Details**: the last year's contributions by type (commits, pull requests,
+  issues, reviews, private) and the repositories with the most commits in the
+  heatmap window.
 
-Set `START_VIEW = "repos"` in `code.py` to boot into the repos view.
+Set `START_VIEW = "details"` in `code.py` to boot into the details view.
 
 ## Credits & license
 

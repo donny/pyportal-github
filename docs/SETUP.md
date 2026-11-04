@@ -47,7 +47,7 @@ Copy `code.py` from this repo to the root of the `CIRCUITPY` drive.
    choose **Generate new token (classic)**.
 2. Give it a name like `pyportal`, pick an expiry, and tick the **`read:user`**
    scope. Add **`repo`** only if you want private repositories to show up in
-   the top-repos view.
+   the details view's top-repos list.
 3. Click **Generate token** and copy it — GitHub shows it **only once**.
 
 ## 5. Configure Wi-Fi and the token
@@ -60,8 +60,11 @@ CIRCUITPY_WIFI_SSID = "your-network-name"
 CIRCUITPY_WIFI_PASSWORD = "your-password"
 
 GITHUB_TOKEN = "ghp_your-token"
-GITHUB_USERNAME = ""   # optional: another user's public contributions
+GITHUB_ACCOUNTS = ""   # optional: one or two accounts, e.g. "donny, donny-fluxon"
 ```
+
+Leave `GITHUB_ACCOUNTS` empty to show the token's owner alone. With two
+accounts, the first takes the top half of the screen.
 
 > `settings.toml` holds your Wi-Fi password **and** your GitHub token — it is
 > **git-ignored** and must never be committed. Only `settings.toml.example`
@@ -94,8 +97,11 @@ owns the token, then loads the contribution data.
 - **`Error: auth (401)`** on screen — the token is wrong, expired, or revoked.
 - **`Error: forbidden (403)`** — the token lacks a needed scope, or you've hit
   GitHub's rate limit. The default refresh interval is far below the limit.
-- **`Error: GraphQL: Could not resolve to a User`** — `GITHUB_USERNAME` is set
-  to a login that doesn't exist.
+- **`Error: no GitHub user named ...`** — a login in `GITHUB_ACCOUNTS` doesn't
+  exist (check for typos; the `@` is optional).
+- **Second account shows far fewer contributions than its profile** — its
+  private contributions are hidden from the token. That account must enable
+  "Include private contributions on my profile" in its own settings.
 - **`ImportError` on boot** — a library is missing; recheck step 2.
 - **Wi-Fi never connects** — verify `settings.toml` values; watch the serial
   console for `Wi-Fi retry` messages.
