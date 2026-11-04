@@ -1,0 +1,16 @@
+# Never commit real credentials — Wi-Fi password and GitHub token.
+settings.toml
+
+# CircuitPython / editor cruft
+*.pyc
+__pycache__/
+.Trashes
+.Trash-*/
+.fseventsd/
+.metadata_never_index
+boot_out.txt
+sd/
+
+# Local Claude Code settings / temp files
+.claude/settings.local.json
+.claude/*.tmp.*

@@ -1,0 +1,20 @@
+# Copy this file to "settings.toml" on the CIRCUITPY drive and fill in your
+# Wi-Fi network and GitHub token. CircuitPython reads these automatically at
+# boot.
+#
+# Do NOT commit your real settings.toml — it contains your password and token.
+# Keep it git-ignored; only settings.toml.example (with placeholders) belongs
+# in the repo.
+
+CIRCUITPY_WIFI_SSID = "your-network-name"
+CIRCUITPY_WIFI_PASSWORD = "your-password"
+
+# GitHub personal access token (classic), created at
+# https://github.com/settings/tokens. The "read:user" scope is enough for your
+# contribution calendar; add "repo" if you want private repositories to appear
+# in the top-repos list. The dashboard only ever reads.
+GITHUB_TOKEN = "ghp_your-token"
+
+# Optional: show another user's public contributions instead of the token
+# owner's. Leave empty to show the account that owns the token.
+GITHUB_USERNAME = ""
