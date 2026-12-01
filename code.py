@@ -1,10 +1,11 @@
 # PyPortal GitHub Contributions Dashboard
 # ----------------------------------------
-# Shows GitHub contribution activity for one or two accounts on an Adafruit
-# PyPortal, refreshed over Wi-Fi. Each account gets a band with contributions
+# Shows GitHub contribution activity for up to three accounts on an Adafruit
+# PyPortal, refreshed over Wi-Fi. Each account gets a panel with contributions
 # in the last year, today's count and current streak, and a contribution
-# heatmap of the last few months. When you haven't contributed yet today and a
-# streak is on the line, the band counts down the time left before the day
+# heatmap of the last few months: the primary account across the top, the
+# others below it (two secondaries share the bottom half). When you haven't contributed yet today and a
+# streak is on the line, the panel counts down the time left before the day
 # ends. Tap the screen to swap the heatmaps for a breakdown by commits / pull
 # requests / issues / reviews and the repositories you've committed to most.
 # Read-only: it only ever runs GraphQL queries that read profiles.
@@ -13,6 +14,7 @@
 # settings.toml (see settings.toml.example). Everything you'd normally tweak
 # is in the CONFIG block just below.
 
+import array
 import gc
 import time
 
@@ -60,6 +62,10 @@ COUNTDOWN_URGENT_HOURS = 2
 # GitHub allows at most 52.
 WEEKS = 38
 
+# Weeks drawn in the small heatmaps when two secondary accounts share the
+# bottom half. Only affects drawing: streaks and top repos still use WEEKS.
+COMPACT_WEEKS = 24
+
 # How many repositories to list in the tap-to-show details view (2 fit).
 MAX_REPOS = 2
 
@@ -105,10 +111,10 @@ HEADERS = {
     "Accept": "application/json",
 }
 
-# Accounts to show, top band first: a comma-separated list in settings.toml.
+# Accounts to show, primary first: a comma-separated list in settings.toml.
 # Empty means "the account that owns the token", filled in on the first
-# refresh. The screen holds two bands.
-MAX_ACCOUNTS = 2
+# refresh.
+MAX_ACCOUNTS = 3
 ACCOUNTS = [a.strip().lstrip("@")
             for a in (getenv("GITHUB_ACCOUNTS") or "").split(",")
             if a.strip()][:MAX_ACCOUNTS]
@@ -154,6 +160,14 @@ def num(x):
         out = "," + digits[-3:] + out
         digits = digits[:-3]
     return digits + out
+
+
+def short_num(x):
+    """Format an integer in at most 4 characters (up to 999,999)."""
+    x = int(x)
+    if x < 10000:
+        return str(x)
+    return "%dk" % (x // 1000)
 
 
 def fit(text, max_chars):
@@ -314,6 +328,9 @@ def gql(query, variables=None):
         body = resp.json()
     finally:
         resp.close()
+        # The session holds on to its last response and the response to its
+        # parsed JSON; unhook it or the whole tree outlives the caller's use.
+        resp._cached = None
     errors = body.get("errors")
     if errors:
         raise RuntimeError("GraphQL: " + str(errors[0].get("message", "?")))
@@ -323,13 +340,41 @@ def gql(query, variables=None):
 # ---------------------------- analysis ----------------------------
 
 
-def level_thresholds(counts):
+# Day counts of the account being rendered, oldest first, and a scratch copy
+# for sorting. Allocated once and reused: growing lists while a response is in
+# memory fails with three accounts, because the heap is too fragmented to find
+# even a 1 KB hole. One spare week in case GitHub returns an extra partial one.
+MAX_DAYS = (WEEKS + 1) * 7
+_counts = array.array("H", [0] * MAX_DAYS)
+_sorted = [0] * MAX_DAYS
+
+
+def unpack_calendar(weeks):
+    """Copy the API's weeks into _counts. Returns (days, row0): row0 is the
+    weekday row of the first day. Weeks start on Sunday, so it is 0 unless the
+    first week is a partial one (ending on Saturday)."""
+    n = 0
+    for week in weeks:
+        for day in week["contributionDays"]:
+            if n < MAX_DAYS:
+                _counts[n] = min(day["contributionCount"], 65535)
+                n += 1
+    row0 = 7 - len(weeks[0]["contributionDays"]) if len(weeks) > 1 else 0
+    return n, row0
+
+
+def level_thresholds(n):
     """Quartiles of the non-zero day counts, like GitHub's own shading."""
-    nz = sorted(c for c in counts if c > 0)
+    for i in range(MAX_DAYS):
+        _sorted[i] = _counts[i] if i < n else 0
+    _sorted.sort()  # in place; zeros come first
+    z = 0
+    while z < MAX_DAYS and _sorted[z] == 0:
+        z += 1
+    nz = MAX_DAYS - z
     if not nz:
         return (1, 2, 3)
-    n = len(nz)
-    return (nz[n // 4], nz[n // 2], nz[(3 * n) // 4])
+    return (_sorted[z + nz // 4], _sorted[z + nz // 2], _sorted[z + (3 * nz) // 4])
 
 
 def level(count, th):
@@ -344,18 +389,18 @@ def level(count, th):
     return 4
 
 
-def current_streak(counts):
+def current_streak(n):
     """Consecutive days with a contribution, counted back from today.
     Returns (length, hit_window_start). A zero today doesn't break the streak:
     the day isn't over yet."""
-    i = len(counts) - 1
-    if i >= 0 and counts[i] == 0:
+    i = n - 1
+    if i >= 0 and _counts[i] == 0:
         i -= 1
-    n = 0
-    while i >= 0 and counts[i] > 0:
-        n += 1
+    streak = 0
+    while i >= 0 and _counts[i] > 0:
+        streak += 1
         i -= 1
-    return n, i < 0
+    return streak, i < 0
 
 
 # ---------------------------- display ----------------------------
@@ -376,81 +421,116 @@ def hline(y, color=GRAY):
     return displayio.TileGrid(bmp, pixel_shader=pal, x=8, y=y)
 
 
-# Geometry. The screen is split into two equal bands, one per account; inside
-# a band everything is placed relative to its top edge.
-BAND_H = display.height // 2
-HEAD_Y = 4      # "@login" ... "1,006 LAST YEAR"
+def vline(x, y, height, color=GRAY):
+    bmp = displayio.Bitmap(1, height, 1)
+    pal = displayio.Palette(1)
+    pal[0] = color
+    return displayio.TileGrid(bmp, pixel_shader=pal, x=x, y=y)
+
+
+# Geometry. The screen is split into two equal rows. The primary account takes
+# the top one; the bottom one holds one full-width secondary or two compact
+# ones side by side. Inside a panel everything is relative to its top-left.
+ROW_H = display.height // 2
+HALF_W = display.width // 2
+MARGIN = 8
+CHAR_W = 6      # terminalio.FONT glyph width at scale 1
+HEAD_Y = 4      # "@login" ... "1,006 LAST YEAR" (compact: just "@login")
 LINE_Y = 18     # "Today 26" / countdown ... "23-day streak" (scale 2)
 SLOT_Y = 46     # heatmap, or the details view, lives here
-HEAT_X = 8
-HEAT_PITCH = (display.width - 2 * HEAT_X + 1) // WEEKS  # cell + 1px gap
-HEAT_CELL = HEAT_PITCH - 1
-HEAT_W = WEEKS * HEAT_PITCH - 1
-HEAT_H = 7 * HEAT_PITCH - 1
+STATUS_Y = display.height - 12
+
+# Compact panels are too narrow for the streak and the total to share the
+# lines above, so those get a row of their own and the slot moves down.
+COMPACT_LINE2_Y = 44   # "23-day streak" ... "1,006 YR" (scale 1)
+COMPACT_SLOT_Y = 59
 
 BREAK_COLS = ("COMMITS", "PULL REQS", "ISSUES", "REVIEWS", "PRIVATE")
-BREAK_COL_W = (display.width - 16) // len(BREAK_COLS)
-REPO_ROW_H = 14
-REPO_NAME_CHARS = (display.width - 16 - 8 * 6) // 6  # leave room for the count
+COMPACT_BREAK_COLS = ("COMM", "PRS", "ISS", "REV", "PRIV")
 
 
-class Band:
+class Panel:
     """One account's slice of the screen: header, today/streak line, and a
-    slot that shows either the heatmap or the details view."""
+    slot that shows either the heatmap or the details view. Full-width by
+    default; compact panels are half the width."""
 
-    def __init__(self, y0):
-        self.y0 = y0
+    def __init__(self, x0, y0, compact=False):
+        self.compact = compact
         self.login = None
         self.today = None      # today's count from the last refresh
         self.streak = 0
         self.streak_capped = False
         self._countdown = None  # last countdown text shown
 
+        left = x0 + MARGIN
+        right = x0 + (HALF_W if compact else display.width) - MARGIN
+        inner_w = right - left
+        slot_y = y0 + (COMPACT_SLOT_Y if compact else SLOT_Y)
+
         g = self.group = displayio.Group()
 
-        # Header: account on the left, last-year total on the right.
-        self.lbl_user = make_label("", 8, y0 + HEAD_Y, GREEN)
-        caption = "LAST YEAR"
-        g.append(make_label(caption, display.width - 8, y0 + HEAD_Y, GRAY, right=True))
-        self.lbl_total = make_label("--", display.width - 8 - len(caption) * 6 - 6,
-                                    y0 + HEAD_Y, WHITE, right=True)
+        # Account on the left; last-year total on the right (compact: below).
+        caption = "YR" if compact else "LAST YEAR"
+        total_y = y0 + (COMPACT_LINE2_Y if compact else HEAD_Y)
+        total_right = right - (len(caption) + 1) * CHAR_W
+        self.lbl_user = make_label("", left, y0 + HEAD_Y, GREEN)
         g.append(self.lbl_user)
+        g.append(make_label(caption, right, total_y, GRAY, right=True))
+        self.lbl_total = make_label("--", total_right, total_y, WHITE, right=True)
         g.append(self.lbl_total)
+        # Full-width headers leave room for a total like "12,345 ".
+        head_w = inner_w if compact else total_right - left - 7 * CHAR_W
+        self.user_chars = head_w // CHAR_W
 
         # Today's count (green when non-zero) or the countdown, and the streak.
-        self.lbl_today = make_label("Today --", 8, y0 + LINE_Y, GRAY, scale=2)
-        self.lbl_streak = make_label("", display.width - 8, y0 + LINE_Y, WHITE,
-                                     scale=2, right=True)
+        self.lbl_today = make_label("Today --", left, y0 + LINE_Y, GRAY, scale=2)
+        if compact:
+            self.lbl_streak = make_label("", left, y0 + COMPACT_LINE2_Y, WHITE)
+        else:
+            self.lbl_streak = make_label("", right, y0 + LINE_Y, WHITE,
+                                         scale=2, right=True)
         g.append(self.lbl_today)
         g.append(self.lbl_streak)
 
         # Activity view: one bitmap for the whole heatmap. Palette 0 is
         # transparent (the gaps and days that haven't happened yet), 1..5 are
         # LEVEL_COLORS.
+        self.weeks = min(WEEKS, COMPACT_WEEKS) if compact else WEEKS
+        self.pitch = (inner_w + 1) // self.weeks  # cell + 1px gap
+        if compact:
+            # Few weeks would mean cells too tall for the space above the
+            # status line; cap them.
+            self.pitch = min(self.pitch, (STATUS_Y - slot_y + 1) // 7)
+        self.cell = self.pitch - 1
         self.view_activity = displayio.Group()
-        self.heat_bmp = displayio.Bitmap(HEAT_W, HEAT_H, len(LEVEL_COLORS) + 1)
+        self.heat_bmp = displayio.Bitmap(self.weeks * self.pitch - 1,
+                                         7 * self.pitch - 1, len(LEVEL_COLORS) + 1)
         pal = displayio.Palette(len(LEVEL_COLORS) + 1)
         pal[0] = BG
         pal.make_transparent(0)
         for i, c in enumerate(LEVEL_COLORS):
             pal[i + 1] = c
         self.view_activity.append(displayio.TileGrid(
-            self.heat_bmp, pixel_shader=pal, x=HEAT_X, y=y0 + SLOT_Y))
+            self.heat_bmp, pixel_shader=pal, x=left, y=slot_y))
 
         # Details view: last-year breakdown by type, then top repositories.
         self.view_details = displayio.Group()
         self.break_vals = []
-        for i, cap in enumerate(BREAK_COLS):
-            x = 8 + i * BREAK_COL_W
-            self.view_details.append(make_label(cap, x, y0 + SLOT_Y, GRAY))
-            v = make_label("--", x, y0 + SLOT_Y + 12, WHITE)
+        cols = COMPACT_BREAK_COLS if compact else BREAK_COLS
+        for i, cap in enumerate(cols):
+            x = left + i * (inner_w // len(cols))
+            self.view_details.append(make_label(cap, x, slot_y, GRAY))
+            v = make_label("--", x, slot_y + 12, WHITE)
             self.view_details.append(v)
             self.break_vals.append(v)
+        # Leave room for the commit count on the right.
+        self.repo_chars = inner_w // CHAR_W - (6 if compact else 8)
+        repo_y, repo_row_h = (27, 12) if compact else (30, 14)
         self.repo_rows = []
         for i in range(MAX_REPOS):
-            y = y0 + SLOT_Y + 30 + REPO_ROW_H * i
-            name = make_label("", 8, y, WHITE)
-            cnt = make_label("", display.width - 8, y, GREEN, right=True)
+            y = slot_y + repo_y + repo_row_h * i
+            name = make_label("", left, y, WHITE)
+            cnt = make_label("", right, y, GREEN, right=True)
             self.view_details.append(name)
             self.view_details.append(cnt)
             self.repo_rows.append((name, cnt))
@@ -462,7 +542,7 @@ class Band:
 
     def set_login(self, login):
         self.login = login
-        self.lbl_user.text = "@" + login
+        self.lbl_user.text = fit("@" + login, self.user_chars)
 
     def show_view(self, name):
         for key, group in self.views.items():
@@ -470,79 +550,60 @@ class Band:
 
     # --- rendering ---
 
-    def render(self, user):
-        year = user["year"]
-        self.lbl_total.text = num(year["contributionCalendar"]["totalContributions"])
-        values = (
-            year["totalCommitContributions"],
-            year["totalPullRequestContributions"],
-            year["totalIssueContributions"],
-            year["totalPullRequestReviewContributions"],
-            year["restrictedContributionsCount"],
-        )
-        for lbl, v in zip(self.break_vals, values):
-            lbl.text = num(v)
-        print("[%s] year %s" % (self.login, year))
+    def render(self, total, breakdown, repos, days, row0):
+        """Repaint everything from the unpacked values and _counts."""
+        self.lbl_total.text = num(total)
+        for lbl, v in zip(self.break_vals, breakdown):
+            lbl.text = short_num(v) if self.compact else num(v)
+        print("[%s] year %d, breakdown %s" % (self.login, total, breakdown))
+        self._render_repos(repos)
 
-        recent = user["recent"]
-        self._render_calendar(recent["contributionCalendar"]["weeks"])
-        self._render_repos(recent["commitContributionsByRepository"])
-
-    def _render_calendar(self, weeks):
-        counts = []
-        for week in weeks:
-            for day in week["contributionDays"]:
-                counts.append(day["contributionCount"])
-        self.today = counts[-1] if counts else 0
-        self.streak, self.streak_capped = current_streak(counts)
-        th = level_thresholds(counts)
+        self.today = _counts[days - 1] if days else 0
+        self.streak, self.streak_capped = current_streak(days)
+        th = level_thresholds(days)
         print("[%s] %d days, today %d, streak %d%s, quartiles %s" % (
-            self.login, len(counts), self.today, self.streak,
+            self.login, days, self.today, self.streak,
             "+" if self.streak_capped else "", th))
         self.update_streak_line()
-        self._draw_heatmap(weeks, th)
+        self._draw_heatmap(days, row0, th)
 
-    def _render_repos(self, by_repo):
-        print("[%s] repos %s" % (self.login, [
-            (r["repository"]["nameWithOwner"], r["contributions"]["totalCount"])
-            for r in by_repo]))
+    def _render_repos(self, repos):
+        print("[%s] repos %s" % (self.login, repos))
         for i, (name, cnt) in enumerate(self.repo_rows):
-            if i < len(by_repo):
-                entry = by_repo[i]
-                name.text = fit(entry["repository"]["nameWithOwner"], REPO_NAME_CHARS)
-                cnt.text = num(entry["contributions"]["totalCount"])
+            if i < len(repos):
+                repo, commits = repos[i]
+                if self.compact:
+                    repo = repo.split("/")[-1]  # no room for the owner
+                name.text = fit(repo, self.repo_chars)
+                cnt.text = num(commits)
             else:
-                name.text = "" if i or by_repo else "No commits in this window"
+                name.text = "" if i or repos else (
+                    "No recent commits" if self.compact else "No commits in this window")
                 cnt.text = ""
 
     def _fill_cell(self, col, row, value):
-        x = col * HEAT_PITCH
-        y = row * HEAT_PITCH
+        x = col * self.pitch
+        y = row * self.pitch
         if bitmaptools:
-            bitmaptools.fill_region(self.heat_bmp, x, y, x + HEAT_CELL, y + HEAT_CELL, value)
+            bitmaptools.fill_region(self.heat_bmp, x, y, x + self.cell, y + self.cell, value)
         else:
-            for yy in range(y, y + HEAT_CELL):
-                for xx in range(x, x + HEAT_CELL):
+            for yy in range(y, y + self.cell):
+                for xx in range(x, x + self.cell):
                     self.heat_bmp[xx, yy] = value
 
-    def _draw_heatmap(self, weeks, th):
+    def _draw_heatmap(self, days, row0, th):
         display.auto_refresh = False
         try:
             self.heat_bmp.fill(0)
             # Right-align so the current week is always the last column, even
-            # if GitHub returns fewer weeks than asked for.
-            first_col = WEEKS - len(weeks)
-            for wi, week in enumerate(weeks):
-                col = first_col + wi
-                if col < 0:
-                    continue
-                days = week["contributionDays"]
-                # Days within a week are consecutive. Our window starts on a
-                # Sunday, so row = weekday; only a partial first week (ending
-                # on Saturday) needs shifting down.
-                row0 = 7 - len(days) if (wi == 0 and len(weeks) > 1) else 0
-                for di, day in enumerate(days):
-                    self._fill_cell(col, row0 + di, level(day["contributionCount"], th) + 1)
+            # if GitHub returns fewer weeks than asked for. Compact panels
+            # draw only the newest weeks; older ones get a negative column.
+            first_col = self.weeks - (row0 + days + 6) // 7
+            for i in range(days):
+                col, row = divmod(row0 + i, 7)
+                col += first_col
+                if col >= 0:
+                    self._fill_cell(col, row, level(_counts[i], th) + 1)
         finally:
             display.auto_refresh = True
 
@@ -588,45 +649,52 @@ _bg_pal = displayio.Palette(1)
 _bg_pal[0] = BG
 root.append(displayio.TileGrid(_bg_bmp, pixel_shader=_bg_pal))
 
-bands = [Band(0), Band(BAND_H)]
-divider = hline(BAND_H - 1)
-root.append(divider)
-for band in bands:
-    root.append(band.group)
+# One panel per account. With no accounts configured there is still one, for
+# the token's owner, named on the first refresh.
+if len(ACCOUNTS) >= 3:
+    panels = [Panel(0, 0), Panel(0, ROW_H, compact=True),
+              Panel(HALF_W, ROW_H, compact=True)]
+    root.append(vline(HALF_W - 1, ROW_H, STATUS_Y - ROW_H - 2))
+elif len(ACCOUNTS) == 2:
+    panels = [Panel(0, 0), Panel(0, ROW_H)]
+else:
+    panels = [Panel(0, 0)]
+if len(panels) > 1:
+    root.append(hline(ROW_H - 1))
+for panel in panels:
+    root.append(panel.group)
 
-# Status line at the very bottom (inside the lower band's spare pixels).
-lbl_status = make_label("Starting...", 8, display.height - 12, GRAY)
+# Status line at the very bottom (below the lower panels).
+lbl_status = make_label("Starting...", MARGIN, STATUS_Y, GRAY)
 root.append(lbl_status)
 
 display.root_group = root
 
-current_view = START_VIEW if START_VIEW in bands[0].views else "activity"
+current_view = START_VIEW if START_VIEW in panels[0].views else "activity"
 
 
 def show_view(name):
     global current_view
     current_view = name
-    for band in bands:
-        band.show_view(name)
+    for panel in panels:
+        panel.show_view(name)
     print("[view]", name)
 
 
 def apply_accounts():
-    """Point the bands at ACCOUNTS; hide the lower band if there's only one."""
-    for i, band in enumerate(bands):
-        if i < len(ACCOUNTS):
-            band.set_login(ACCOUNTS[i])
-            band.group.hidden = False
-        else:
-            band.group.hidden = True
-    divider.hidden = len(ACCOUNTS) < 2
+    """Put each account's name on its panel."""
+    for panel, login in zip(panels, ACCOUNTS):
+        panel.set_login(login)
 
 
 show_view(current_view)
 apply_accounts()
-print("[layout] %d bands of %dpx, heatmap %dx%d, %d-week window, %s fill" % (
-    len(bands), BAND_H, HEAT_W, HEAT_H, WEEKS,
-    "bitmaptools" if bitmaptools else "per-pixel"))
+for panel in panels:
+    print("[layout] %s: heatmap %dx%d, %d weeks, %dpx cells" % (
+        "compact" if panel.compact else "full", panel.heat_bmp.width,
+        panel.heat_bmp.height, panel.weeks, panel.cell))
+print("[layout] %d-week window, %s fill" % (
+    WEEKS, "bitmaptools" if bitmaptools else "per-pixel"))
 
 
 def set_status(msg):
@@ -635,7 +703,7 @@ def set_status(msg):
 
 
 def any_at_risk():
-    return any(b.at_risk() for b in bands[:len(ACCOUNTS)])
+    return any(p.at_risk() for p in panels)
 
 
 # ------------------------ backlight / blanking ------------------------
@@ -684,7 +752,30 @@ def handle_touch():
 
 # ------------------------------ main ------------------------------
 
-_fetch_day = None  # local day number the displayed data belongs to
+_fetch_day = None  # local day number of the last refresh attempt
+
+
+def fetch_account(login, start, end):
+    """Query one account. Day counts go to _counts; returns the rest as
+    (total, breakdown, repos, days, row0), Panel.render()'s arguments."""
+    user = gql(Q_CONTRIB, {"login": login, "from": start, "to": end,
+                           "repos": MAX_REPOS})["user"]
+    if user is None:
+        raise RuntimeError("no GitHub user named " + login)
+    year = user["year"]
+    breakdown = (
+        year["totalCommitContributions"],
+        year["totalPullRequestContributions"],
+        year["totalIssueContributions"],
+        year["totalPullRequestReviewContributions"],
+        year["restrictedContributionsCount"],
+    )
+    recent = user["recent"]
+    repos = [(r["repository"]["nameWithOwner"], r["contributions"]["totalCount"])
+             for r in recent["commitContributionsByRepository"]]
+    days, row0 = unpack_calendar(recent["contributionCalendar"]["weeks"])
+    return (year["contributionCalendar"]["totalContributions"], breakdown,
+            repos, days, row0)
 
 
 def refresh():
@@ -700,25 +791,24 @@ def refresh():
         gc.collect()
 
     now = local_now()
+    _fetch_day = day_number(now)
     start, end = window(now)
-    for band in bands[:len(ACCOUNTS)]:
-        data = gql(Q_CONTRIB, {"login": band.login, "from": start, "to": end,
-                               "repos": MAX_REPOS})
-        user = data["user"]
-        if user is None:
-            raise RuntimeError("no GitHub user named " + band.login)
-        band.render(user)
-        data = user = None
+    for panel in panels:
+        # Unpack first, then drop the response before touching the display:
+        # labels allocated around a live JSON tree fragment the heap.
+        unpacked = fetch_account(panel.login, start, end)
+        gc.collect()
+        panel.render(*unpacked)
         gc.collect()
     print("[mem] free after refresh:", gc.mem_free())
 
-    _fetch_day = day_number(now)
     t = time.localtime(now)
     hm = local_time()
     set_status("Updated %02d:%02d   %s %02d" % (hm[0], hm[1], _MONTHS[t.tm_mon - 1], t.tm_mday))
 
 
 def main():
+    global _fetch_day
     if not TOKEN:
         set_status("Missing GITHUB_TOKEN in settings.toml")
         while True:
@@ -740,6 +830,10 @@ def main():
             next_fetch = now
 
         if now >= next_fetch:
+            # Recorded up front so a failed first fetch of the day waits out
+            # the back-off below instead of retrying on every pass.
+            if local is not None:
+                _fetch_day = day_number(local)
             try:
                 if not esp.is_connected:
                     wifi_connect()
@@ -754,8 +848,8 @@ def main():
 
         if now >= next_tick:
             update_backlight()
-            for band in bands:
-                band.update_streak_line()  # keeps the countdowns ticking
+            for panel in panels:
+                panel.update_streak_line()  # keeps the countdowns ticking
             next_tick = now + 2
 
         # Poll touch frequently so taps feel responsive.

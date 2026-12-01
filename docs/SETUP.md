@@ -60,11 +60,12 @@ CIRCUITPY_WIFI_SSID = "your-network-name"
 CIRCUITPY_WIFI_PASSWORD = "your-password"
 
 GITHUB_TOKEN = "ghp_your-token"
-GITHUB_ACCOUNTS = ""   # optional: one or two accounts, e.g. "donny, donny-fluxon"
+GITHUB_ACCOUNTS = ""   # optional: up to three accounts, e.g. "donny, donny-fluxon, third-account"
 ```
 
-Leave `GITHUB_ACCOUNTS` empty to show the token's owner alone. With two
-accounts, the first takes the top half of the screen.
+Leave `GITHUB_ACCOUNTS` empty to show the token's owner alone. The first
+account takes the top half of the screen; a second takes the bottom half, or
+shares it with a third.
 
 > `settings.toml` holds your Wi-Fi password **and** your GitHub token — it is
 > **git-ignored** and must never be committed. Only `settings.toml.example`
@@ -99,7 +100,7 @@ owns the token, then loads the contribution data.
   GitHub's rate limit. The default refresh interval is far below the limit.
 - **`Error: no GitHub user named ...`** — a login in `GITHUB_ACCOUNTS` doesn't
   exist (check for typos; the `@` is optional).
-- **Second account shows far fewer contributions than its profile** — its
+- **Another account shows far fewer contributions than its profile** — its
   private contributions are hidden from the token. That account must enable
   "Include private contributions on my profile" in its own settings.
 - **`ImportError` on boot** — a library is missing; recheck step 2.

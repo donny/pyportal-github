@@ -15,8 +15,9 @@ CIRCUITPY_WIFI_PASSWORD = "your-password"
 # in the top-repos list. The dashboard only ever reads.
 GITHUB_TOKEN = "ghp_your-token"
 
-# Accounts to show, top band first, comma-separated (the screen holds two).
+# Accounts to show, primary first, comma-separated (up to three). The primary
+# takes the top half of the screen; the others share the bottom half.
 # Leave empty to show just the account that owns the token. Another user's
 # private contributions only appear if that profile shares private counts.
 GITHUB_ACCOUNTS = ""
-# GITHUB_ACCOUNTS = "donny, donny-fluxon"
+# GITHUB_ACCOUNTS = "donny, donny-fluxon, third-account"

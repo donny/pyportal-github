@@ -1,7 +1,7 @@
 # PyPortal GitHub Contributions Dashboard
 
 A self-contained desk dashboard for the **Adafruit PyPortal**, written in
-CircuitPython. It shows **GitHub** contribution activity for one or two
+CircuitPython. It shows **GitHub** contribution activity for up to three
 accounts at a glance — contributions in the last year, today's count and
 current streak, and a contribution heatmap per account — refreshed over
 Wi-Fi. Tap the screen to switch to a breakdown by type and the repositories
@@ -12,10 +12,11 @@ that reads your profile's contribution counts.
 
 ## Features
 
-- **One or two accounts** — the screen is split into two equal bands, one per
-  account (e.g. a personal and a work account). Each band is self-contained:
-  header, today/streak line, and heatmap. With a single account the lower band
-  is left blank.
+- **One to three accounts** — the primary account takes the top half of the
+  screen. A second account takes the bottom half; with a third, the two
+  secondaries share the bottom half side by side. Each panel is
+  self-contained: header, today/streak line, and heatmap. With a single
+  account the bottom half is left blank.
 - **Headline count** — contributions in the last year, the same number the
   GitHub profile shows.
 - **Today and streak** — today's contribution count (green when you've shipped
@@ -38,7 +39,7 @@ that reads your profile's contribution counts.
 - **Scheduled night blanking** — the screen turns fully off during configurable
   quiet hours (default 23:00–06:00).
 - **No image files needed** — the whole UI, heatmaps included, is drawn from
-  the built-in font and one palette bitmap per band.
+  the built-in font and one palette bitmap per panel.
 - Runs standalone on any 5V USB power source; no computer required.
 
 ## Hardware
@@ -99,8 +100,8 @@ pyportal-github/
 2. Copy the libraries listed above into `CIRCUITPY/lib/`.
 3. Copy `code.py` to the board.
 4. Copy `settings.toml.example` to `settings.toml` and fill in your Wi-Fi
-   credentials, a GitHub personal access token, and (optionally) the one or
-   two accounts to show.
+   credentials, a GitHub personal access token, and (optionally) the one to
+   three accounts to show.
 5. Adjust the `CONFIG` block at the top of `code.py` (timezone, night hours,
    heatmap weeks) and save. The board reloads and starts automatically.
 
@@ -116,15 +117,15 @@ Full details in **[`docs/SETUP.md`](docs/SETUP.md)**.
 3. Copy the token into `settings.toml` as `GITHUB_TOKEN`. GitHub shows it
    **only once**.
 
-By default the dashboard shows the account that owns the token. To show one
-or two specific accounts, list them in `settings.toml`:
+By default the dashboard shows the account that owns the token. To show up
+to three specific accounts, list them in `settings.toml`, primary first:
 
 ```toml
-GITHUB_ACCOUNTS = "donny, donny-fluxon"
+GITHUB_ACCOUNTS = "donny, donny-fluxon, third-account"
 ```
 
-The first account takes the top band. Any public account can be listed; a
-second account's *private* contributions only show up if that profile has
+The first account takes the top half. Any public account can be listed; another
+account's *private* contributions only show up if that profile has
 **"Include private contributions on my profile"** enabled in its settings,
 because the token can't see another user's private repositories.
 
@@ -138,6 +139,7 @@ All the knobs live in a clearly-marked `CONFIG` block at the top of `code.py`:
 | `FETCH_INTERVAL_AT_RISK` | `60` | Seconds between refreshes while the countdown is showing |
 | `COUNTDOWN_URGENT_HOURS` | `2` | Countdown turns red with this many hours left |
 | `WEEKS` | `38` | Weeks of history in the heatmap and top-repos list (max 52) |
+| `COMPACT_WEEKS` | `24` | Weeks drawn in the two small heatmaps when three accounts are shown |
 | `MAX_REPOS` | `2` | Repositories listed per account in the details view (2 fit) |
 | `START_VIEW` | `"activity"` | View shown at boot: `"activity"` (heatmaps) or `"details"` |
 | `UTC_OFFSET_HOURS` | `-8` | Your timezone offset: defines "today", the countdown, and night blanking |
@@ -184,14 +186,20 @@ Two caveats:
 
 ## Views
 
-Each band always shows its header (account and last-year total) and its
+Each panel always shows its header (account and last-year total) and its
 today/streak line. **Tap anywhere on the screen** to toggle what the rest of
-the band shows:
+the panel shows:
 
 - **Activity** (default): the contribution heatmap.
 - **Details**: the last year's contributions by type (commits, pull requests,
   issues, reviews, private) and the repositories with the most commits in the
   heatmap window.
+
+With three accounts, the two secondary panels are half the width: the streak
+and last-year total move to their own line, the heatmap shows the last
+`COMPACT_WEEKS` weeks, and the details view abbreviates the types (`COMM`,
+`PRS`, `ISS`, `REV`, `PRIV`) and drops the owner from repository names. Streaks
+are still counted over the full `WEEKS` window.
 
 Set `START_VIEW = "details"` in `code.py` to boot into the details view.
 

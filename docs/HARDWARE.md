@@ -9,13 +9,18 @@ Everything this project uses is built into the PyPortal — no wiring required.
   long-term wear item is the LED backlight, which is why this project uses an
   adaptive backlight and blanks the screen overnight.
 - Backlight is controlled in software via `board.DISPLAY.brightness` (0.0–1.0).
-- The screen is split into two 120-pixel bands, one per account. Each
-  band's heatmap is a single `displayio.Bitmap` with a 6-entry palette (one
-  transparent entry for the gaps, five contribution levels). At 38 weeks it
-  is 303×55 pixels; the cell size follows the `WEEKS` setting. Cells are
-  filled with `bitmaptools.fill_region` when available, which keeps a full
-  redraw well under a second. With two accounts the board has about 70 KB of
-  RAM free after a refresh.
+- The screen is split into two 120-pixel rows: the primary account on top, and
+  one secondary (full width) or two (160 pixels each) below. Each panel's
+  heatmap is a single `displayio.Bitmap` with a 6-entry palette (one
+  transparent entry for the gaps, five contribution levels). At 38 weeks the
+  full-width one is 303×55 pixels; the compact one, at 24 weeks, is 143×41.
+  Cells are filled with `bitmaptools.fill_region` when available, which keeps
+  a full redraw well under a second.
+- RAM is tight with three accounts (about 80 KB free after a refresh). Total
+  free memory is not the limit, fragmentation is: while a response is being
+  unpacked the largest free block can be as small as 2 KB. That is why day
+  counts go into buffers allocated once at boot, and each response is released
+  before any labels are repainted.
 
 ## Touchscreen
 
